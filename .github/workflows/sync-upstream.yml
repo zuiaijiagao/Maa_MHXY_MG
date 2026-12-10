@@ -1,0 +1,131 @@
+# 上游同步（只开 PR / 开 issue，从不直推 main）
+#
+# 触发：每日 06:00 CST 定时检查 + 手动 workflow_dispatch（可指定 tag）
+# 做两件事：
+#   1. 根仓 merge 上游 tag，子模块 merge 对应提交，再 bump 子模块指针（调用 tools/sync_upstream.sh）
+#   2. 干净 → 推 sync/upstream-<tag> 分支并开 PR；有冲突 → 开 issue 并把冲突文件贴上去，等人处理
+#
+# 首次使用前请确认：
+#   - .gitmodules 里 Android/MaaFwApp 指向【你自己的】MaaFwApp fork
+#   - 根仓 main 的子模块指针 == 子模块 feat/multi-slot 的 HEAD（脚本靠这个前提工作）
+#   - 下面 SUB_BRANCH 与你的二改分支名一致
+name: Sync Upstream
+
+on:
+  schedule:
+    - cron: "0 22 * * *"   # 22:00 UTC = 次日 06:00 CST
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "上游 tag（留空自动取最新 v*，排除我们自己发的 -mhxy.*）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      OWNER: ${{ github.repository_owner }}
+      SUB_PATH: Android/MaaFwApp
+      SUB_REPO: MaaFwApp
+      SUB_BRANCH: feat/multi-slot
+      INPUT_TAG: ${{ github.event.inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: true
+
+      - name: 选上游 tag
+        id: pick
+        run: |
+          git remote add upstream https://github.com/gitlihang/Maa_MHXY_MG.git 2>/dev/null || true
+          git fetch upstream --tags --prune
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ]; then
+            TAG="$(git tag -l 'v*' --sort=-v:refname | grep -v -- '-mhxy.' | head -n1)"
+          fi
+          if [ -z "$TAG" ]; then echo "上游没有 v* tag"; exit 1; fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "选定 $TAG"
+
+      - name: 已同步则跳过
+        id: gate
+        run: |
+          if git merge-base --is-ancestor "${{ steps.pick.outputs.tag }}" HEAD; then
+            echo "need=no" >> "$GITHUB_OUTPUT"
+            echo "HEAD 已包含 ${{ steps.pick.outputs.tag }}，本次无需同步"
+          else
+            echo "need=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 同步（冲突不中断，交给报告步骤）
+        id: sync
+        if: steps.gate.outputs.need == 'yes'
+        run: |
+          set +e
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "sync/upstream-${{ steps.pick.outputs.tag }}"
+          bash tools/sync_upstream.sh "${{ steps.pick.outputs.tag }}"
+          rc=$?
+          if [ $rc -eq 0 ]; then echo "result=ok" >> "$GITHUB_OUTPUT"; else echo "result=conflict" >> "$GITHUB_OUTPUT"; fi
+          echo "sync rc=$rc"
+          exit 0
+
+      - name: 推分支并开 PR
+        if: steps.sync.outputs.result == 'ok'
+        run: |
+          set -e
+          TAG="${{ steps.pick.outputs.tag }}"
+          # 子模块：推到我们自己的 MaaFwApp fork
+          git -C "$SUB_PATH" push \
+            "https://x-access-token:${GH_TOKEN}@github.com/${OWNER}/${SUB_REPO}.git" \
+            "HEAD:${SUB_BRANCH}"
+          # 根仓：推同步分支
+          git push origin "HEAD:refs/heads/sync/upstream-${TAG}"
+          # 开 PR
+          gh pr create \
+            --title "sync: 上游 ${TAG}" \
+            --head "sync/upstream-${TAG}" \
+            --base "${{ github.event.repository.default_branch }}" \
+            --body "自动同步上游 ${TAG}。
+          - 根仓：merge 上游 tag
+          - 子模块 \`${SUB_PATH}\`：merge 上游提交并 bump 指针
+          合并后请先看这三个改动最深处的 diff：\`MaaFrameworkRunnerPort\`、\`SessionViewModel\`、\`ScheduleExecutionService\`。
+          合并进默认分支会触发 debug APK 构建。" \
+          || echo "PR 已存在或无变化"
+
+      - name: 冲突则开 issue
+        if: steps.sync.outputs.result == 'conflict'
+        run: |
+          set -e
+          TAG="${{ steps.pick.outputs.tag }}"
+          CONFLICTS="$(git diff --name-only --diff-filter=U; git -C "$SUB_PATH" diff --name-only --diff-filter=U)"
+          gh issue create \
+            --title "sync 冲突: 上游 ${TAG}" \
+            --body "自动同步上游 ${TAG} 时出现冲突，需要人工解决。
+
+          冲突文件：
+          \`\`\`
+          ${CONFLICTS}
+          \`\`\`
+
+          本地处理：
+          \`\`\`bash
+          git fetch upstream --tags
+          bash tools/sync_upstream.sh ${TAG}
+          # 按提示解冲突后重跑同一条命令，然后 push
+          \`\`\`" \
+          || true

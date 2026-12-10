@@ -1,0 +1,40 @@
+# 打 tag 立刻建 Release（不等上游那套「等桌面产物 30 分钟」）
+#
+# 原因：上游 android-build.yml 的「挂 Release」步骤会先等 install.yml 的桌面发布 job 建 Release，
+# 等不到才自己建占位，最长 30 分钟。fork 上我们不出桌面产物，等的就是这 30 分钟——
+# 手机端点检查更新时看不到包。这里在 tag 推上来的一瞬间建好空 Release，
+# android-build 60 秒内就能发现并把 APK 塞进去。
+name: Release on tag
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  ensure-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 建 Release（已存在则跳过）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          TAG="$GITHUB_REF_NAME"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在，跳过"
+            exit 0
+          fi
+          # 一律不标 prerelease：应用内更新的稳定渠道会过滤 prerelease（UpdateVersion.kt），
+          # 标了就等于手机端永远收不到这次更新。
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$TAG" \
+            --notes "APK 由 android-build 构建后附到这里（构建约 15–25 分钟）"
+          echo "[OK] 已创建 Release $TAG"

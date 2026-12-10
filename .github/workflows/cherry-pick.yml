@@ -1,0 +1,152 @@
+# 手动挑选上游提交复刻 + 自动出包
+#
+# 用法（GitHub 网页 → Actions → Cherry-pick upstream → Run workflow）：
+#   壳提交(shell_commits)：MaaFwApp 里的提交 SHA，逗号或空格分隔，可留空
+#   根提交(root_commits)  ：Maa_MHXY_MG 里的提交 SHA，逗号或空格分隔，可留空
+#   发布(publish)         ：none 只出 debug artifact / release 打 tag 出签名包并建 Release
+#
+# 挑提交的办法：上游发版后在本地跑 `tools/list_upstream_commits.sh <tag>`，
+# 或直接看上游仓库的 commit 列表，复制 SHA 填进来。
+#
+# 约束：
+#   - cherry-pick 冲突即失败，会把冲突文件打到 Summary 与 ::error 里，不会静默吞掉
+#   - 每次发布都会新建一个 commit（cherry-pick 或空提交），保证 versionCode（提交数）递增，
+#     否则同 versionCode 装不上
+name: Cherry-pick upstream
+
+on:
+  workflow_dispatch:
+    inputs:
+      shell_commits:
+        description: "MaaFwApp 的提交 SHA（逗号/空格分隔，可留空）"
+        required: false
+        default: ""
+      root_commits:
+        description: "Maa_MHXY_MG 的提交 SHA（逗号/空格分隔，可留空）"
+        required: false
+        default: ""
+      publish:
+        description: "none=只出 debug；release=打 tag 出签名包并建 Release"
+        type: choice
+        options: [none, release]
+        default: none
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: cherry-pick
+  cancel-in-progress: false
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      publish: ${{ inputs.publish }}
+    env:
+      INPUT_SHELL: ${{ inputs.shell_commits }}
+      INPUT_ROOT: ${{ inputs.root_commits }}
+      INPUT_PUBLISH: ${{ inputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: true
+
+      - name: 配置 git
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C Android/MaaFwApp config user.name  "github-actions[bot]"
+          git -C Android/MaaFwApp config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: 拉上游提交
+        run: |
+          git remote add upstream https://github.com/gitlihang/Maa_MHXY_MG.git 2>/dev/null || true
+          git fetch upstream --tags --prune
+          git -C Android/MaaFwApp remote add upstream https://github.com/Aliothmoon/MaaFwApp.git 2>/dev/null || true
+          git -C Android/MaaFwApp fetch upstream --tags --prune
+
+      - name: cherry-pick 根仓提交
+        if: env.INPUT_ROOT != ''
+        run: |
+          set +e
+          for c in $(echo "$INPUT_ROOT" | tr ',' ' '); do
+            [ -z "$c" ] && continue
+            echo "::group::root $c"
+            git cherry-pick -x "$c"
+            rc=$?
+            echo "::endgroup::"
+            if [ $rc -ne 0 ]; then
+              echo "::error::根仓 cherry-pick $c 冲突，冲突文件："
+              git diff --name-only --diff-filter=U
+              git cherry-pick --abort || true
+              exit 1
+            fi
+          done
+
+      - name: cherry-pick 壳提交
+        if: env.INPUT_SHELL != ''
+        run: |
+          set +e
+          for c in $(echo "$INPUT_SHELL" | tr ',' ' '); do
+            [ -z "$c" ] && continue
+            echo "::group::shell $c"
+            git -C Android/MaaFwApp cherry-pick -x "$c"
+            rc=$?
+            echo "::endgroup::"
+            if [ $rc -ne 0 ]; then
+              echo "::error::壳 cherry-pick $c 冲突，冲突文件："
+              git -C Android/MaaFwApp diff --name-only --diff-filter=U
+              git -C Android/MaaFwApp cherry-pick --abort || true
+              exit 1
+            fi
+          done
+          git add Android/MaaFwApp
+          git commit -m "chore(submodule): 复刻上游壳提交" || true
+
+      - name: 推分支
+        run: |
+          BR="pick/$(date -u +%Y%m%d-%H%M%S)"
+          echo "branch=$BR" >> "$GITHUB_ENV"
+          git push origin "HEAD:refs/heads/$BR"
+          git -C Android/MaaFwApp push \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY_OWNER}/MaaFwApp.git" \
+            "HEAD:${SUB_BRANCH:-feat/multi-slot}" || echo "::warning::子模块推送失败（分支名不是 feat/multi-slot 时手工确认）"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUB_BRANCH: feat/multi-slot
+
+      - name: 打 tag（发布模式）
+        id: tag
+        if: env.INPUT_PUBLISH == 'release'
+        run: |
+          # 保证每次发布都有新提交，versionCode 才会递增
+          git commit --allow-empty -m "chore(release): bump versionCode"
+          # tag 必须是「纯数字三段」，不能带 -xxx 后缀：
+          # 应用内更新的稳定渠道会过滤掉任何 pre-release 版本（UpdateVersion.kt: STABLE -> !isPreRelease），
+          # 带后缀的包手机上永远看不到。这里取已有最大 patch +1。
+          BASE="$(git tag -l 'v[0-9]*' | grep -v -- '-' | sed 's/^v//' | awk -F. 'NF>=3{print $1"."$2}' | sort -V | tail -n1)"
+          BASE="${BASE:-4.0}"
+          LAST="$(git tag -l "v${BASE}.*" | sed "s/^v${BASE}\.//" | grep -E '^[0-9]+$' | sort -n | tail -n1)"
+          NEXT=$(( ${LAST:-0} + 1 ))
+          TAG="v${BASE}.${NEXT}"
+          git tag "$TAG"
+          git push origin "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "已打并推送 $TAG（会触发 release 构建）"
+
+      - name: 摘要
+        if: always()
+        run: |
+          {
+            echo "### Cherry-pick 结果"
+            echo ""
+            echo "- 分支：${branch:-（无）}"
+            echo "- 发布 tag：${{ steps.tag.outputs.tag || '（未发布）' }}"
+            echo "- 复刻壳提交：${INPUT_SHELL:-无}"
+            echo "- 复刻根提交：${INPUT_ROOT:-无}"
+          } >> "$GITHUB_STEP_SUMMARY"
