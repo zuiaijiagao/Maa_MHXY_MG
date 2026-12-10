@@ -38,7 +38,7 @@ jobs:
       OWNER: ${{ github.repository_owner }}
       SUB_PATH: Android/MaaFwApp
       SUB_REPO: MaaFwApp
-      SUB_BRANCH: feat/multi-slot
+      SUB_BRANCH: main
       INPUT_TAG: ${{ github.event.inputs.tag }}
     steps:
       - uses: actions/checkout@v4

@@ -108,24 +108,29 @@ jobs:
           git add Android/MaaFwApp
           git commit -m "chore(submodule): 复刻上游壳提交" || true
 
-      - name: 推分支
+      - name: 推回 main
+        # 复刻只做「在 main 之上挑提交」，所以这里是快进推回 main；
+        # 子模块必须先推，否则父仓 gitlink 指向子模块里还不存在的提交，CI checkout 会失败
         run: |
-          BR="pick/$(date -u +%Y%m%d-%H%M%S)"
-          echo "branch=$BR" >> "$GITHUB_ENV"
-          git push origin "HEAD:refs/heads/$BR"
+          set -o pipefail
           git -C Android/MaaFwApp push \
             "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY_OWNER}/MaaFwApp.git" \
-            "HEAD:${SUB_BRANCH:-feat/multi-slot}" || echo "::warning::子模块推送失败（分支名不是 feat/multi-slot 时手工确认）"
+            "HEAD:main"
+          if ! git push origin HEAD:main; then
+            echo "::error::根仓 main 推不上去（main 期间被推进过），先跑一次 Sync Upstream 或本地 git pull 后重试"; exit 1
+          fi
+          echo "已推回 main"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SUB_BRANCH: feat/multi-slot
 
       - name: 打 tag（发布模式）
         id: tag
         if: env.INPUT_PUBLISH == 'release'
         run: |
-          # 保证每次发布都有新提交，versionCode 才会递增
+          # 保证每次发布都有新提交，versionCode 才会递增；这个提交也要推回 main，
+          # 否则 tag 打在一个只存在于本次运行里的提交上，下次出包又会从 main 重来
           git commit --allow-empty -m "chore(release): bump versionCode"
+          git push origin HEAD:main
           # tag 必须是「纯数字三段」，不能带 -xxx 后缀：
           # 应用内更新的稳定渠道会过滤掉任何 pre-release 版本（UpdateVersion.kt: STABLE -> !isPreRelease），
           # 带后缀的包手机上永远看不到。这里取已有最大 patch +1。
@@ -145,7 +150,7 @@ jobs:
           {
             echo "### Cherry-pick 结果"
             echo ""
-            echo "- 分支：${branch:-（无）}"
+            echo "- 已推回 main：$(git rev-parse --short HEAD)"
             echo "- 发布 tag：${{ steps.tag.outputs.tag || '（未发布）' }}"
             echo "- 复刻壳提交：${INPUT_SHELL:-无}"
             echo "- 复刻根提交：${INPUT_ROOT:-无}"
