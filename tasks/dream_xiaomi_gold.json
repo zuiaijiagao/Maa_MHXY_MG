@@ -1,0 +1,112 @@
+{
+    "task": [
+        {
+            "name": "梦幻小蜜",
+            "entry": "menghuan_xiaomi",
+            "option": [
+                "识别角色门派",
+                "截图金币矩阵",
+                "钉钉机器人配置"
+            ],
+            "description": "./docs/description/dream_xiaomi_gold.md"
+        }
+    ],
+    "option": {
+        "识别角色门派": {
+            "type": "switch",
+            "label": "识别角色门派",
+            "description": "打开：本次任务先绕到袁守诚处识别门派和角色（多花 1~2 分钟）。关闭：完全不识别，直接用下面手填的角色（或留空）。",
+            "default_case": "Off",
+            "cases": [
+                {
+                    "name": "On",
+                    "pipeline_override": {
+                        "menghuan_xiaomi": {
+                            "next": [
+                                "梦幻小蜜-打开大地图"
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "Off",
+                    "pipeline_override": {
+                        "menghuan_xiaomi": {
+                            "next": [
+                                "梦幻小蜜-找包裹图标"
+                            ]
+                        }
+                    }
+                }
+            ]
+        },
+        "钉钉机器人配置": {
+            "type": "input",
+            "label": "钉钉机器人配置",
+            "description": "填入钉钉机器人 Webhook 地址、加签密钥(secret，没有则留空)、角色(可自定义)、消息模板。模板支持 {time} {role} {gold} 三个占位符。",
+            "inputs": [
+                {
+                    "name": "webhook_url",
+                    "label": "钉钉Webhook地址",
+                    "pipeline_type": "string",
+                    "default": ""
+                },
+                {
+                    "name": "secret",
+                    "label": "加签密钥secret(没有则留空)",
+                    "pipeline_type": "string",
+                    "default": ""
+                },
+                {
+                    "name": "role",
+                    "label": "角色(留空则自动识别门派与角色)",
+                    "pipeline_type": "string",
+                    "default": ""
+                },
+                {
+                    "name": "message_template",
+                    "label": "消息模板(支持{time}{role}{gold})",
+                    "pipeline_type": "string",
+                    "default": "🎮 任务已完成\n━━━━━━━━━━━━━━━\n⏰ 时间: {time}\n📱 角色: {role}\n━━━━━━━━━━━━━━━\n💰 : {gold}\n━━━━━━━━━━━━━━━"
+                }
+            ],
+            "pipeline_override": {
+                "梦幻小蜜-识别金币并推送": {
+                    "custom_action_param": {
+                        "webhook_url": "{webhook_url}",
+                        "secret": "{secret}",
+                        "role": "{role}",
+                        "message_template": "{message_template}"
+                    }
+                }
+            }
+        },
+        "截图金币矩阵": {
+            "type": "switch",
+            "description": "开启后，会把金币矩阵区域截图保存到项目 debug/custom/menghuan_xiaomi 目录，作为推送内容的备选方案。",
+            "default_case": "Off",
+            "cases": [
+                {
+                    "name": "Off",
+                    "pipeline_override": {
+                        "梦幻小蜜-识别金币并推送": {
+                            "custom_action_param": {
+                                "screenshot": false
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "On",
+                    "pipeline_override": {
+                        "梦幻小蜜-识别金币并推送": {
+                            "custom_action_param": {
+                                "screenshot": true
+                            }
+                        }
+                    }
+                }
+            ]
+        }
+    }
+}

@@ -1,0 +1,319 @@
+{
+    "menghuan_xiaomi": {
+        "next": [
+            "梦幻小蜜-打开大地图",
+            "[JumpBack]panduan_zhujiemian"
+        ]
+    },
+    "梦幻小蜜-传送长安城": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "template": [
+                    "zonghe/tab_changancheng.png",
+                    "zonghe/tab_changancheng2.png",
+                    "zonghe/tab_changancheng3.png"
+                ]
+            }
+        },
+        "pre_delay": 2000,
+        "action": {
+            "type": "Click"
+        },
+        "post_delay": 1500,
+        "next": [
+            "梦幻小蜜-点长安城",
+            "[JumpBack]打开大地图_69副本"
+        ]
+    },
+    "梦幻小蜜-关闭背包": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    335,
+                    5,
+                    577,
+                    68
+                ],
+                "template": "beibao/beibao_jiemian_panduan.png"
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [
+                    1083,
+                    27,
+                    41,
+                    47
+                ]
+            }
+        },
+        "post_delay": 800,
+        "next": [
+            "panduan_zhujiemian"
+        ]
+    },
+    "梦幻小蜜-打开大地图": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    1197,
+                    540,
+                    78,
+                    157
+                ],
+                "template": [
+                    "zonghe/jiahao.png",
+                    "zonghe/chenghao.png",
+                    "zonghe/baoguo.png",
+                    "zonghe/baoguo_man.png"
+                ]
+            }
+        },
+        "pre_delay": 500,
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [
+                    6,
+                    9,
+                    73,
+                    72
+                ]
+            }
+        },
+        "post_wait_freezes": 500,
+        "next": [
+            "梦幻小蜜-传送长安城",
+            "[JumpBack]panduan_zhujiemian",
+            "[JumpBack]关闭整点活动弹窗"
+        ]
+    },
+    "梦幻小蜜-找包裹图标": {
+        "max_hit": 5,
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    1197,
+                    540,
+                    78,
+                    157
+                ],
+                "template": [
+                    "zonghe/baoguo.png",
+                    "zonghe/baoguo_man.png"
+                ]
+            }
+        },
+        "pre_delay": 500,
+        "action": {
+            "type": "Click"
+        },
+        "post_delay": 1200,
+        "next": [
+            "梦幻小蜜-确认背包打开",
+            "[JumpBack]panduan_zhujiemian",
+            "[JumpBack]背包界面-按键打开失败-点击图标"
+        ]
+    },
+    "梦幻小蜜-点袁守诚": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    885,
+                    166,
+                    82,
+                    39
+                ],
+                "expected": [
+                    "守诚",
+                    "袁守",
+                    "袁守诚",
+                    "袁诚",
+                    "袁",
+                    "诚",
+                    "守"
+                ]
+            }
+        },
+        "pre_delay": 1500,
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [
+                    899,
+                    179,
+                    55,
+                    14
+                ]
+            }
+        },
+        "post_delay": 1500,
+        "next": [
+            "[JumpBack]关闭整点活动弹窗",
+            "[JumpBack]点袁守诚坐标",
+            "梦幻小蜜-点角色及相关转换"
+        ]
+    },
+    "梦幻小蜜-点角色及相关转换": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    920,
+                    285,
+                    326,
+                    271
+                ],
+                "expected": [
+                    "角色及相关转换",
+                    "及相关转换"
+                ]
+            }
+        },
+        "pre_delay": 200,
+        "action": {
+            "type": "Click"
+        },
+        "post_delay": 500,
+        "timeout": 30000,
+        "next": [
+            "[JumpBack]关闭整点活动弹窗",
+            "梦幻小蜜-角色门派识别"
+        ]
+    },
+    "梦幻小蜜-点长安城": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    109,
+                    24,
+                    116,
+                    32
+                ],
+                "expected": [
+                    "长安城"
+                ]
+            }
+        },
+        "pre_delay": 1500,
+        "action": {
+            "type": "Click"
+        },
+        "post_delay": 1500,
+        "next": [
+            "梦幻小蜜-点袁守诚",
+            "[JumpBack]小地图-按键打开失败-点击小地图图标"
+        ]
+    },
+    "梦幻小蜜-确认背包打开": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    335,
+                    5,
+                    577,
+                    68
+                ],
+                "template": "beibao/beibao_jiemian_panduan.png"
+            }
+        },
+        "pre_delay": 500,
+        "next": [
+            "梦幻小蜜-识别金币并推送"
+        ]
+    },
+    "梦幻小蜜-角色门派识别": {
+        "action": {
+            "type": "Custom",
+            "param": {
+                "custom_action": "menghuan_xiaomi_role",
+                "custom_action_param": {
+                    "close_after": true,
+                    "close_target": [
+                        1048,
+                        43,
+                        46,
+                        44
+                    ],
+                    "role_roi": [
+                        385,
+                        406,
+                        136,
+                        138
+                    ]
+                }
+            }
+        },
+        "post_delay": 600,
+        "next": [
+            "梦幻小蜜-找包裹图标"
+        ]
+    },
+    "梦幻小蜜-识别金币并推送": {
+        "action": {
+            "type": "Custom",
+            "param": {
+                "custom_action": "menghuan_xiaomi_push",
+                "custom_action_param": {
+                    "message_template": "🎮 任务已完成\n━━━━━━━━━━━━━━━\n⏰ 时间: {time}\n📱 角色: {role}\n━━━━━━━━━━━━━━━\n💰 : {gold}\n━━━━━━━━━━━━━━━",
+                    "msgtype": "text",
+                    "recognition_name": "梦幻小蜜-金币识别",
+                    "roi": [
+                        177,
+                        633,
+                        174,
+                        45
+                    ],
+                    "role": "",
+                    "screenshot": false,
+                    "screenshot_dir": "./debug/custom/menghuan_xiaomi",
+                    "secret": "",
+                    "webhook_url": ""
+                }
+            }
+        },
+        "focus": {
+            "Node.Recognition.Succeeded": "梦幻小蜜完成，金币已读取，钉钉推送结果请查看日志"
+        },
+        "next": [
+            "梦幻小蜜-关闭背包"
+        ]
+    },
+    "点袁守诚坐标": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    114,
+                    69,
+                    1040,
+                    630
+                ],
+                "template": [
+                    "zonghe/xiaoditu_CA.png"
+                ]
+            }
+        },
+        "pre_delay": 500,
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [
+                    899,
+                    180,
+                    56,
+                    13
+                ]
+            }
+        },
+        "post_delay": 1000
+    }
+}
