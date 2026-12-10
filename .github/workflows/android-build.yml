@@ -157,6 +157,25 @@ jobs:
           } > local.properties
           cat local.properties
 
+      - name: Resolve versionCode
+        # versionCode 默认取提交数，但 fork 的历史只有 89 条，比已装的 695 低，会被当成降级包拒装。
+        # 标签构建按 v<major>.<minor>.<patch> 折算成纯数字（v4.0.1 -> 40001），
+        # 非标签构建用 1000 + 提交数兜底，保证任何一次出包都大于历史版本号
+        run: |
+          set -euo pipefail
+          COUNT=$(git rev-list --count HEAD)
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            V="${GITHUB_REF_NAME#v}"
+            MAJOR="${V%%.*}"; REST="${V#*.}"
+            MINOR="${REST%%.*}"; PATCH="${REST#*.}"; PATCH="${PATCH%%-*}"
+            CODE=$(( 10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH ))
+            echo "BUILD_VERSION_NAME=$V" >> "$GITHUB_ENV"
+          else
+            CODE=$(( 1000 + COUNT ))
+          fi
+          echo "BUILD_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "versionCode=$CODE (git 提交数 $COUNT)"
+
       - name: Decode keystore
         id: keystore
         if: env.ASSEMBLE == 'release'
