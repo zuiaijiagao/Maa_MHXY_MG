@@ -3,10 +3,8 @@
     "contact": "CONTACT",
     "license": "LICENSE",
     "name": "Maa_MHXY_MG",
-    "github": "https://github.com/gitlihang/Maa_MHXY_MG",
+    "github": "https://github.com/zuiaijiagao/Maa_MHXY_MG",
     "description": "欢迎使用Maa_MHXY_MG,新用户请先查阅文档及各个任务的说明（有的任务有说明），请查看齿轮中的选项设置后选择适合自己的，最后免责声明：本项目仅供学习交流使用，请勿用于商业用途，使用本项目即代表您同意免责声明。",
-    "mirrorchyan_rid": "Maa_MHXY_MG",
-    "mirrorchyan_multiplatform": true,
     "controller": [
         {
             "name": "ADB",
