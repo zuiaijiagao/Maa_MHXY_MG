@@ -12,16 +12,19 @@
     4. 小蜜三件套文件都还在（任务、管线、动作脚本）
     5. .gitmodules 仍指向自己的 MaaFwApp fork
     6. android-build.yml 里 versionCode 那段还在（别被上游构建改动冲掉）
-    7. 子模块指针已在该提交里
+    7. 子模块指针已在该提交里，且与合并前一致（前端 UI 冻结）
     8. tools/ci/check_resource.py 通过（仓库自带的资源门禁）
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import subprocess
 import sys
 from pathlib import Path
+
+EXPECT_SUB = ""   # --expect-sub：合并前的子模块指针，用来确认 UI 一点没动
 
 FORK_OWNER = "zuiaijiagao"
 FORK_URL = f"https://github.com/{FORK_OWNER}/Maa_MHXY_MG"
@@ -83,7 +86,10 @@ def main() -> int:
 
     # 7) 子模块指针
     pin = git("ls-tree", "HEAD", "Android/MaaFwApp").split()
-    check(len(pin) >= 3 and pin[0] == "160000", f"子模块指针已提交（{pin[2][:8] if len(pin) > 2 else '缺失'}）")
+    pin_sha = pin[2] if len(pin) > 2 else ""
+    check(len(pin) >= 3 and pin[0] == "160000", f"子模块指针已提交（{pin_sha[:8] or '缺失'}）")
+    if EXPECT_SUB:
+        check(pin_sha == EXPECT_SUB, f"子模块指针未变（{pin_sha[:8]} == 合并前 {EXPECT_SUB[:8]}）")
 
     # 8) 资源门禁
     cp = subprocess.run([sys.executable, "tools/ci/check_resource.py", "resource/base/"],
@@ -102,4 +108,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--expect-sub", default="", help="合并前的子模块指针（核对 UI 没被升级）")
+    EXPECT_SUB = ap.parse_args().expect_sub
     sys.exit(main())

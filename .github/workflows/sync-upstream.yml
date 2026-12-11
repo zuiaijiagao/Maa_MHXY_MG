@@ -1,9 +1,8 @@
-# 上游同步（只开 PR / 开 issue，从不直推 main）
+# 上游同步（全自动：校验通过直推 main，正式版自动打 tag 出包）
 #
 # 触发：每日 06:00 CST 定时检查 + 手动 workflow_dispatch（可指定 tag）
-# 做两件事：
-#   1. 根仓 merge 上游 tag，子模块 merge 对应提交，再 bump 子模块指针（调用 tools/sync_upstream.sh）
-#   2. 干净 → 推 sync/upstream-<tag> 分支并开 PR；有冲突 → 开 issue 并把冲突文件贴上去，等人处理
+# 流程：选 tag → merge 根仓（子模块 MaaFwApp 冻结不升级）→ 重放 fork 补丁 →
+#       12 项闸门 → 推 main + 打 tag → 出包；任何一步不过就开 issue 停下等人
 #
 # 首次使用前请确认：
 #   - .gitmodules 里 Android/MaaFwApp 指向【你自己的】MaaFwApp fork
@@ -78,6 +77,10 @@ jobs:
           set +e
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # 记下合并前的子模块指针：闸门要拿它核对「UI 一点没动」
+          SUB_PRE="$(git rev-parse "HEAD:${SUB_PATH}")"
+          echo "sub_pre=$SUB_PRE" >> "$GITHUB_OUTPUT"
+          echo "子模块合并前指针 = $SUB_PRE（本次冻结不升级）"
           git switch -c "sync/upstream-${{ steps.pick.outputs.tag }}"
           bash tools/sync_upstream.sh "${{ steps.pick.outputs.tag }}"
           rc=$?
@@ -120,7 +123,7 @@ jobs:
         if: steps.replay.outputs.result == 'ok'
         run: |
           set +e
-          python3 tools/verify_sync.py
+          python3 tools/verify_sync.py --expect-sub "${{ steps.sync.outputs.sub_pre }}"
           if [ $? -ne 0 ]; then
             echo "::error::校验未通过，不推 main（原因见上一步输出）"
             echo "result=block" >> "$GITHUB_OUTPUT"
@@ -132,32 +135,15 @@ jobs:
         id: publish
         if: steps.verify.outputs.result == 'ok'
         env:
-          # 跨仓库推子模块要能同时写两个仓库的 token；没配就退回本仓库 token（只能推根仓）
-          FORK_PAT: ${{ secrets.FORK_PAT }}
           # 仓库变量：设成 false 就退回“只准备分支、不动 main、不出包”
           AUTO_PUBLISH: ${{ vars.AUTO_PUBLISH }}
         run: |
           set -e
           TAG="${{ steps.pick.outputs.tag }}"
-          TOKEN="${FORK_PAT:-$GH_TOKEN}"
           if [ "${AUTO_PUBLISH:-true}" = "false" ]; then
             git push origin "HEAD:refs/heads/sync/upstream-${TAG}"
             echo "AUTO_PUBLISH=false：只推 ${TAG} 的同步分支，不动 main、不出包"
             exit 0
-          fi
-          # 子模块：只有 fork 上确实落后才推。GITHUB_TOKEN 对别的仓库无权，无变化就别去撞 403
-          SUB_HEAD="$(git -C "$SUB_PATH" rev-parse HEAD)"
-          SUB_REMOTE="$(git ls-remote "https://github.com/${OWNER}/${SUB_REPO}.git" "refs/heads/${SUB_BRANCH}" | cut -f1)"
-          if [ "$SUB_HEAD" = "$SUB_REMOTE" ]; then
-            echo "子模块已在 ${SUB_HEAD}，无需推送"
-          elif [ -z "${FORK_PAT:-}" ]; then
-            echo "::error::子模块需要推送（${SUB_REMOTE} -> ${SUB_HEAD}），但没配置 FORK_PAT（跨仓库写权限）"
-            exit 1
-          else
-            echo "子模块推送：${SUB_REMOTE} -> ${SUB_HEAD}"
-            git -C "$SUB_PATH" push \
-              "https://x-access-token:${TOKEN}@github.com/${OWNER}/${SUB_REPO}.git" \
-              "HEAD:${SUB_BRANCH}"
           fi
           # 根仓：闸门已过，直接把 main 推进去
           git push origin "HEAD:main"
