@@ -84,8 +84,38 @@ jobs:
           echo "sync rc=$rc"
           exit 0
 
+      - name: 重放 fork 补丁（interface / __init__）
+        id: replay
+        if: steps.gate.outputs.need == 'yes'
+        run: |
+          set +e
+          TAG="${{ steps.pick.outputs.tag }}"
+          python3 tools/replay_fork_patch.py "$TAG"
+          if [ $? -ne 0 ]; then
+            echo "::error::重放脚本失败：上游结构变了，须人工处理（别静默放过）"
+            echo "result=conflict" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git add interface.json agent/custom/action/__init__.py 2>/dev/null
+          ROOT_U="$(git diff --name-only --diff-filter=U)"
+          SUB_U="$(git -C "$SUB_PATH" diff --name-only --diff-filter=U)"
+          if [ -n "$ROOT_U$SUB_U" ]; then
+            echo "仍有人工冲突：根仓[$ROOT_U] 子模块[$SUB_U]"
+            echo "result=conflict" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -n "$(git status --porcelain)" ]; then
+            if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+              git commit -q -m "merge: 上游 ${TAG}（含 fork 补丁重放）"
+            else
+              git commit -q -am "chore: 重放 fork 差异（${TAG}）"
+            fi
+          fi
+          echo "result=ok" >> "$GITHUB_OUTPUT"
+          git log --oneline -3
+
       - name: 推分支并开 PR
-        if: steps.sync.outputs.result == 'ok'
+        if: steps.replay.outputs.result == 'ok'
         run: |
           set -e
           TAG="${{ steps.pick.outputs.tag }}"
@@ -108,7 +138,7 @@ jobs:
           || echo "PR 已存在或无变化"
 
       - name: 冲突则开 issue
-        if: steps.sync.outputs.result == 'conflict'
+        if: steps.replay.outputs.result == 'conflict'
         run: |
           set -e
           TAG="${{ steps.pick.outputs.tag }}"
