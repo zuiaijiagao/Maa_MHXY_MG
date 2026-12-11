@@ -115,15 +115,36 @@ jobs:
           echo "result=ok" >> "$GITHUB_OUTPUT"
           git log --oneline -3
 
-      - name: 推分支并开 PR
+      - name: 校验（推 main 前的闸门）
+        id: verify
         if: steps.replay.outputs.result == 'ok'
+        run: |
+          set +e
+          python3 tools/verify_sync.py
+          if [ $? -ne 0 ]; then
+            echo "::error::校验未通过，不推 main（原因见上一步输出）"
+            echo "result=block" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "result=ok" >> "$GITHUB_OUTPUT"
+
+      - name: 推 main 并打 tag（正式版自动发）
+        id: publish
+        if: steps.verify.outputs.result == 'ok'
         env:
           # 跨仓库推子模块要能同时写两个仓库的 token；没配就退回本仓库 token（只能推根仓）
           FORK_PAT: ${{ secrets.FORK_PAT }}
+          # 仓库变量：设成 false 就退回“只准备分支、不动 main、不出包”
+          AUTO_PUBLISH: ${{ vars.AUTO_PUBLISH }}
         run: |
           set -e
           TAG="${{ steps.pick.outputs.tag }}"
           TOKEN="${FORK_PAT:-$GH_TOKEN}"
+          if [ "${AUTO_PUBLISH:-true}" = "false" ]; then
+            git push origin "HEAD:refs/heads/sync/upstream-${TAG}"
+            echo "AUTO_PUBLISH=false：只推 ${TAG} 的同步分支，不动 main、不出包"
+            exit 0
+          fi
           # 子模块：只有 fork 上确实落后才推。GITHUB_TOKEN 对别的仓库无权，无变化就别去撞 403
           SUB_HEAD="$(git -C "$SUB_PATH" rev-parse HEAD)"
           SUB_REMOTE="$(git ls-remote "https://github.com/${OWNER}/${SUB_REPO}.git" "refs/heads/${SUB_BRANCH}" | cut -f1)"
@@ -138,28 +159,35 @@ jobs:
               "https://x-access-token:${TOKEN}@github.com/${OWNER}/${SUB_REPO}.git" \
               "HEAD:${SUB_BRANCH}"
           fi
-          # 根仓：推同步分支
-          git push origin "HEAD:refs/heads/sync/upstream-${TAG}"
-          # 开 PR
-          gh pr create \
-            --title "sync: 上游 ${TAG}" \
-            --head "sync/upstream-${TAG}" \
-            --base "${{ github.event.repository.default_branch }}" \
-            --body "自动同步上游 ${TAG}。
-          - 根仓：merge 上游 tag
-          - 子模块 \`${SUB_PATH}\`：merge 上游提交并 bump 指针
-          合并后请先看这三个改动最深处的 diff：\`MaaFrameworkRunnerPort\`、\`SessionViewModel\`、\`ScheduleExecutionService\`。
-          合并进默认分支会触发 debug APK 构建。" \
-          || echo "PR 已存在或无变化"
+          # 根仓：闸门已过，直接把 main 推进去
+          git push origin "HEAD:main"
+          echo "main 已推进到 $(git rev-parse --short HEAD)"
+          # 只对正式版（vX.Y.Z，无后缀）打 tag 出包；预发布只对齐 main
+          case "$TAG" in
+            *-*) echo "预发布 tag（${TAG}）：只对齐 main，不出包"; exit 0 ;;
+          esac
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "tag 名不是 vX.Y.Z 形式（${TAG}）：不出包"; exit 0 ;;
+          esac
+          if git ls-remote --tags origin "refs/tags/${TAG}" | grep -q .; then
+            echo "远端已有 ${TAG}，跳过打 tag"
+            exit 0
+          fi
+          git tag -f "$TAG" HEAD
+          git push origin "refs/tags/${TAG}"
+          echo "已推 tag ${TAG}，等待 Build Android APK 出包"
 
       - name: 冲突则开 issue
-        if: steps.replay.outputs.result == 'conflict'
+        # publish 失败时后面的步骤默认不跑，所以要 always()；用 outcome 而不是 result
+        if: always() && (steps.replay.outputs.result == 'conflict' || steps.verify.outputs.result == 'block' || steps.publish.outcome == 'failure')
         run: |
           set -e
           TAG="${{ steps.pick.outputs.tag }}"
           CONFLICTS="$(git diff --name-only --diff-filter=U; git -C "$SUB_PATH" diff --name-only --diff-filter=U)"
+          STAGE="${{ steps.replay.outputs.result }}/${{ steps.verify.outputs.result }}"
           gh issue create \
-            --title "sync 冲突: 上游 ${TAG}" \
+            --title "sync 未完成: 上游 ${TAG}（${STAGE}）" \
             --body "自动同步上游 ${TAG} 时出现冲突，需要人工解决。
 
           冲突文件：

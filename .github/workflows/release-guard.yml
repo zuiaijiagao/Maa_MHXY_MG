@@ -1,0 +1,65 @@
+# 发布看门狗：tag 构建失败时，回收空壳 Release 与 tag
+#
+# 为什么要它：release-on-tag 会在 tag 推上来的瞬间建一个空 Release，APK 由
+# Build Android APK 构建成功后才挂进去。构建失败就留下一个「有新版本、但点更新
+# 下不下来」的空壳，手机端的检查更新会被它骗。这里把空壳和 tag 一起收掉，
+# 手机端看到的就是「没有新版本」，等下次修复后重新打同名 tag。
+name: Release Guard
+
+on:
+  workflow_run:
+    workflows: ["Build Android APK"]
+    types: [completed]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  guard:
+    if: >
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.event.workflow_run.head_branch }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+    steps:
+      - name: 只处理 v* tag 的失败构建
+        run: |
+          case "$TAG" in
+            v*) echo "处理 tag 构建失败：$TAG" ;;
+            *) echo "分支推送（${TAG}）的失败不涉及发布，跳过"; exit 0 ;;
+          esac
+
+      - name: 回收空壳
+        run: |
+          set -e
+          ASSETS="$(gh release view "$TAG" --json assets --jq '.assets | length' 2>/dev/null || echo missing)"
+          if [ "$ASSETS" = "missing" ]; then
+            echo "没有 Release，只回收 tag"
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" >/dev/null 2>&1 || true
+            REASON="Release 未建立，tag 已回收"
+          elif [ "${ASSETS:-0}" -gt 0 ]; then
+            echo "Release ${TAG} 已带 ${ASSETS} 个资产：构建失败但包在，保留"
+            exit 0
+          else
+            echo "Release ${TAG} 是空壳（0 资产），连 tag 一起回收"
+            gh release delete "$TAG" --yes --cleanup-tag >/dev/null 2>&1 || true
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" >/dev/null 2>&1 || true
+            REASON="空壳 Release 与 tag 已回收"
+          fi
+          gh issue create \
+            --title "出包失败已回收: ${TAG}" \
+            --body "tag \`${TAG}\` 的 Build Android APK 构建失败，${REASON}。
+          手机端不会看到这一版更新。
+
+          失败日志：${RUN_URL}
+
+          修好后重新打同名 tag 即可再次出包：
+          \`\`\`bash
+          git tag -f ${TAG} <父仓 HEAD> && git push origin refs/tags/${TAG}
+          \`\`\`" \
+          || true
+          echo "已在 issue 里记录：${REASON}"

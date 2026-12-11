@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""同步落 main 之前的闸门。任何一项不过就退出非 0，绝不推 main。
+
+用法：
+    python3 tools/verify_sync.py
+
+检查项：
+    1. 没有未解冲突（根仓 + 子模块）
+    2. interface.json：能解析、github 指本 fork、无 mirrorchyan_*、import 带小蜜任务
+    3. __init__.py：还在注册小蜜自定义动作
+    4. 小蜜三件套文件都还在（任务、管线、动作脚本）
+    5. .gitmodules 仍指向自己的 MaaFwApp fork
+    6. android-build.yml 里 versionCode 那段还在（别被上游构建改动冲掉）
+    7. 子模块指针已在该提交里
+    8. tools/ci/check_resource.py 通过（仓库自带的资源门禁）
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+FORK_OWNER = "zuiaijiagao"
+FORK_URL = f"https://github.com/{FORK_OWNER}/Maa_MHXY_MG"
+SUB_URL = f"https://github.com/{FORK_OWNER}/MaaFwApp"
+EXTRA_TASK = "tasks/dream_xiaomi_gold.json"
+EXTRA_ACTION = "from .menghuan_xiaomi import *"
+
+RESULTS: list[tuple[bool, str]] = []
+
+
+def check(ok: bool, msg: str) -> None:
+    RESULTS.append((ok, msg))
+    print(("  OK   " if ok else "  FAIL ") + msg)
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True).stdout.strip()
+
+
+def main() -> int:
+    root = Path(git("rev-parse", "--show-toplevel"))
+    print(f"仓库：{root}")
+
+    # 1) 冲突
+    root_u = git("diff", "--name-only", "--diff-filter=U")
+    sub_u = git("-C", "Android/MaaFwApp", "diff", "--name-only", "--diff-filter=U")
+    check(not root_u and not sub_u, f"无未解冲突（根仓[{root_u}] 子模块[{sub_u}]）")
+
+    # 2) interface.json
+    try:
+        data = json.loads((root / "interface.json").read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        check(False, f"interface.json 解析失败：{exc}")
+        data = None
+    if data is not None:
+        check(data.get("github") == FORK_URL, f"github 指本 fork（实际 {data.get('github')}）")
+        leftovers = [k for k in data if k.startswith("mirrorchyan")]
+        check(not leftovers, f"无 mirrorchyan_* 残留（实际 {leftovers}）")
+        check(EXTRA_TASK in data.get("import", []), "import 里有小蜜任务")
+
+    # 3) __init__.py 注册
+    init_py = root / "agent/custom/action/__init__.py"
+    check(init_py.exists() and EXTRA_ACTION in init_py.read_text(encoding="utf-8"),
+          "custom action 仍注册小蜜模块")
+
+    # 4) 三件套都在
+    for rel in ("tasks/dream_xiaomi_gold.json",
+                "resource/base/pipeline/dream_xiaomi_gold.json",
+                "agent/custom/action/menghuan_xiaomi.py"):
+        check((root / rel).exists(), f"文件在：{rel}")
+
+    # 5) 子模块指向自己的 fork
+    gsub = (root / ".gitmodules").read_text(encoding="utf-8")
+    check(SUB_URL in gsub, f".gitmodules 指向 {SUB_URL}")
+
+    # 6) versionCode 那段还在
+    build = (root / ".github/workflows/android-build.yml").read_text(encoding="utf-8")
+    check("Resolve versionCode" in build, "android-build.yml 里 versionCode 段还在")
+
+    # 7) 子模块指针
+    pin = git("ls-tree", "HEAD", "Android/MaaFwApp").split()
+    check(len(pin) >= 3 and pin[0] == "160000", f"子模块指针已提交（{pin[2][:8] if len(pin) > 2 else '缺失'}）")
+
+    # 8) 资源门禁
+    cp = subprocess.run([sys.executable, "tools/ci/check_resource.py", "resource/base/"],
+                        capture_output=True, text=True, cwd=root)
+    check(cp.returncode == 0, f"check_resource.py 通过（rc={cp.returncode}）")
+
+    bad = [m for ok, m in RESULTS if not ok]
+    print()
+    if bad:
+        print(f"[BLOCK] {len(bad)} 项未通过，不要推 main：")
+        for m in bad:
+            print("  - " + m)
+        return 1
+    print(f"[PASS] 全部 {len(RESULTS)} 项通过，可以推 main")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
