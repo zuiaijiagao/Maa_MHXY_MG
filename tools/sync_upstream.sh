@@ -26,7 +26,9 @@ fi
 echo "== 根仓: fetch upstream"
 git -C "$ROOT" remote get-url upstream >/dev/null 2>&1 \
   || git -C "$ROOT" remote add upstream "$ROOT_UPSTREAM"
-git -C "$ROOT" fetch upstream --tags --prune
+# --force：我们 fork 里也有一个 v4.0.1 tag（指向自己的提交），和上游同名但不同 SHA，
+# 不加 --force 时 fetch 会以「would clobber existing tag」整体失败（exit 1）。
+git -C "$ROOT" fetch upstream --tags --prune --force
 
 if ! git -C "$ROOT" rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   echo "根仓找不到上游 tag $TAG（fetch 后仍不存在，检查 tag 名或上游是否只发了 branch）" >&2
@@ -51,7 +53,7 @@ echo "   pin = $PIN"
 echo "== 子模块: fetch upstream 并 merge pin"
 git -C "$SUBDIR" remote get-url upstream >/dev/null 2>&1 \
   || git -C "$SUBDIR" remote add upstream "$SUB_UPSTREAM"
-git -C "$SUBDIR" fetch upstream --tags --prune
+git -C "$SUBDIR" fetch upstream --tags --prune --force
 if ! git -C "$SUBDIR" cat-file -e "${PIN}^{commit}" 2>/dev/null; then
   # pin 可能只来自我们的 fork（上游新提交 + 我们的二改），先从 fork 补
   git -C "$SUBDIR" fetch origin --tags --prune || true

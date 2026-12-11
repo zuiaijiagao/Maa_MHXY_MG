@@ -51,7 +51,8 @@ jobs:
         id: pick
         run: |
           git remote add upstream https://github.com/gitlihang/Maa_MHXY_MG.git 2>/dev/null || true
-          git fetch upstream --tags --prune
+          # --force：fork 里的 v4.0.1 与上游同名不同 SHA，不加会整体 fetch 失败
+          git fetch upstream --tags --prune --force
           TAG="$INPUT_TAG"
           if [ -z "$TAG" ]; then
             TAG="$(git tag -l 'v*' --sort=-v:refname | grep -v -- '-mhxy.' | head -n1)"
