@@ -63,12 +63,21 @@ jobs:
       - name: 已同步则跳过
         id: gate
         run: |
-          if git merge-base --is-ancestor "${{ steps.pick.outputs.tag }}" HEAD; then
-            echo "need=no" >> "$GITHUB_OUTPUT"
-            echo "HEAD 已包含 ${{ steps.pick.outputs.tag }}，本次无需同步"
-          else
-            echo "need=yes" >> "$GITHUB_OUTPUT"
+          TAG="${{ steps.pick.outputs.tag }}"
+          NEED=no
+          # 1) main 里还没有这个 tag 的提交 → 要同步
+          if ! git merge-base --is-ancestor "$TAG" HEAD; then
+            NEED=yes
+            echo "main 未包含 $TAG"
           fi
+          # 2) 正式版但我们 fork 上还没有同名 tag → 也要做（补救“上次 main 推了、tag 没打成功”）
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            if ! git ls-remote --tags origin "refs/tags/$TAG" | grep -q .; then
+              NEED=yes
+              echo "fork 上还没有 tag $TAG，本次要补打"
+            fi
+          fi
+          echo "need=$NEED" >> "$GITHUB_OUTPUT"
 
       - name: 同步（冲突不中断，交给报告步骤）
         id: sync
