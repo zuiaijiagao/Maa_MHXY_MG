@@ -117,13 +117,27 @@ jobs:
 
       - name: 推分支并开 PR
         if: steps.replay.outputs.result == 'ok'
+        env:
+          # 跨仓库推子模块要能同时写两个仓库的 token；没配就退回本仓库 token（只能推根仓）
+          FORK_PAT: ${{ secrets.FORK_PAT }}
         run: |
           set -e
           TAG="${{ steps.pick.outputs.tag }}"
-          # 子模块：推到我们自己的 MaaFwApp fork
-          git -C "$SUB_PATH" push \
-            "https://x-access-token:${GH_TOKEN}@github.com/${OWNER}/${SUB_REPO}.git" \
-            "HEAD:${SUB_BRANCH}"
+          TOKEN="${FORK_PAT:-$GH_TOKEN}"
+          # 子模块：只有 fork 上确实落后才推。GITHUB_TOKEN 对别的仓库无权，无变化就别去撞 403
+          SUB_HEAD="$(git -C "$SUB_PATH" rev-parse HEAD)"
+          SUB_REMOTE="$(git ls-remote "https://github.com/${OWNER}/${SUB_REPO}.git" "refs/heads/${SUB_BRANCH}" | cut -f1)"
+          if [ "$SUB_HEAD" = "$SUB_REMOTE" ]; then
+            echo "子模块已在 ${SUB_HEAD}，无需推送"
+          elif [ -z "${FORK_PAT:-}" ]; then
+            echo "::error::子模块需要推送（${SUB_REMOTE} -> ${SUB_HEAD}），但没配置 FORK_PAT（跨仓库写权限）"
+            exit 1
+          else
+            echo "子模块推送：${SUB_REMOTE} -> ${SUB_HEAD}"
+            git -C "$SUB_PATH" push \
+              "https://x-access-token:${TOKEN}@github.com/${OWNER}/${SUB_REPO}.git" \
+              "HEAD:${SUB_BRANCH}"
+          fi
           # 根仓：推同步分支
           git push origin "HEAD:refs/heads/sync/upstream-${TAG}"
           # 开 PR
