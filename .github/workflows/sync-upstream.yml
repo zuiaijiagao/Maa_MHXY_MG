@@ -183,12 +183,14 @@ jobs:
           STAGE="${{ steps.replay.outputs.result }}/${{ steps.verify.outputs.result }}"
           gh issue create \
             --title "sync 未完成: 上游 ${TAG}（${STAGE}）" \
-            --body "自动同步上游 ${TAG} 时出现冲突，需要人工解决。
+            --body "@${OWNER} 自动同步上游 ${TAG} 时没有走完，需要人工处理。
 
           冲突文件：
           \`\`\`
           ${CONFLICTS}
           \`\`\`
+
+          在修好之前，手机上的「检测更新」不会有新版本。
 
           本地处理：
           \`\`\`bash
