@@ -24,6 +24,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  actions: write      # 打完 tag 主动触发构建（GITHUB_TOKEN 推的 tag 不会自动触发工作流）
 
 concurrency:
   group: sync-upstream
@@ -75,6 +76,12 @@ jobs:
             if ! git ls-remote --tags origin "refs/tags/$TAG" | grep -q .; then
               NEED=yes
               echo "fork 上还没有 tag $TAG，本次要补打"
+            else
+              ASSETS="$(gh release view "$TAG" --json assets --jq '.assets | length' 2>/dev/null || echo 0)"
+              if [ "${ASSETS:-0}" -eq 0 ]; then
+                NEED=yes
+                echo "tag $TAG 在，但 Release 里还没有 APK，本次补建补触发"
+              fi
             fi
           fi
           echo "need=$NEED" >> "$GITHUB_OUTPUT"
@@ -174,12 +181,30 @@ jobs:
             *) echo "tag 名不是 vX.Y.Z 形式（${TAG}）：不出包"; exit 0 ;;
           esac
           if git ls-remote --tags origin "refs/tags/${TAG}" | grep -q .; then
-            echo "远端已有 ${TAG}，跳过打 tag"
-            exit 0
+            echo "远端已有 ${TAG}，不重复打 tag"
+          else
+            git tag -f "$TAG" HEAD
+            git push origin "refs/tags/${TAG}"
+            echo "已推 tag ${TAG}"
           fi
-          git tag -f "$TAG" HEAD
-          git push origin "refs/tags/${TAG}"
-          echo "已推 tag ${TAG}，等待 Build Android APK 出包"
+
+          # GITHUB_TOKEN 推的 tag 不会触发任何工作流（GitHub 防递归规则），
+          # 所以 Release 与构建都由这里主动做，不指望 push 事件。
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "$TAG" \
+              --notes "APK 由 android-build 构建后附到这里（构建约 15–25 分钟）"
+            echo "已建 Release $TAG"
+          else
+            echo "Release $TAG 已存在"
+          fi
+
+          ASSETS="$(gh release view "$TAG" --json assets --jq '.assets | length' 2>/dev/null || echo 0)"
+          if [ "${ASSETS:-0}" -eq 0 ]; then
+            gh workflow run android.yml --ref "$TAG" -f assemble=release
+            echo "已触发构建（ref=$TAG）：约 15–25 分钟后 APK 会挂到 Release"
+          else
+            echo "Release $TAG 已有 ${ASSETS} 个资产，不再重复构建"
+          fi
 
       - name: 冲突则开 issue
         # publish 失败时后面的步骤默认不跑，所以要 always()；用 outcome 而不是 result
