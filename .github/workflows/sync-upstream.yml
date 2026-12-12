@@ -64,27 +64,16 @@ jobs:
       - name: 已同步则跳过
         id: gate
         run: |
-          TAG="${{ steps.pick.outputs.tag }}"
-          NEED=no
-          # 1) main 里还没有这个 tag 的提交 → 要同步
-          if ! git merge-base --is-ancestor "$TAG" HEAD; then
-            NEED=yes
-            echo "main 未包含 $TAG"
+          # 只判断“main 里有没有这个 tag 的提交”。
+          # 打 tag / 建 Release / 触发构建这些“补包”动作一律交给 publish 步，
+          # 闸门只做一件事，避免在闸门里访问 API 导致判断失真。
+          if git merge-base --is-ancestor "${{ steps.pick.outputs.tag }}" HEAD; then
+            echo "need=no" >> "$GITHUB_OUTPUT"
+            echo "main 已包含 ${{ steps.pick.outputs.tag }}"
+          else
+            echo "need=yes" >> "$GITHUB_OUTPUT"
+            echo "main 还没合并 ${{ steps.pick.outputs.tag }}"
           fi
-          # 2) 正式版但我们 fork 上还没有同名 tag → 也要做（补救“上次 main 推了、tag 没打成功”）
-          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            if ! git ls-remote --tags origin "refs/tags/$TAG" | grep -q .; then
-              NEED=yes
-              echo "fork 上还没有 tag $TAG，本次要补打"
-            else
-              ASSETS="$(gh release view "$TAG" --json assets --jq '.assets | length' 2>/dev/null || echo 0)"
-              if [ "${ASSETS:-0}" -eq 0 ]; then
-                NEED=yes
-                echo "tag $TAG 在，但 Release 里还没有 APK，本次补建补触发"
-              fi
-            fi
-          fi
-          echo "need=$NEED" >> "$GITHUB_OUTPUT"
 
       - name: 同步（冲突不中断，交给报告步骤）
         id: sync
@@ -157,13 +146,19 @@ jobs:
 
       - name: 推 main 并打 tag（正式版自动发）
         id: publish
-        if: steps.verify.outputs.result == 'ok'
+        # 同步被跳过（need=no）时也要跑：tag 已在但 Release/构建缺了，靠这一步补
+        if: always() && !cancelled() && (steps.replay.outputs.result == 'ok' || steps.gate.outputs.need == 'no')
         env:
           # 仓库变量：设成 false 就退回“只准备分支、不动 main、不出包”
           AUTO_PUBLISH: ${{ vars.AUTO_PUBLISH }}
         run: |
           set -e
           TAG="${{ steps.pick.outputs.tag }}"
+          # 没合并成功之前不允许推 main（可能只是闸门被跳过，此时 main 本就含 tag）
+          if ! git merge-base --is-ancestor "$TAG" HEAD; then
+            echo "main 还没合并 ${TAG}，本步不发布"
+            exit 0
+          fi
           if [ "${AUTO_PUBLISH:-true}" = "false" ]; then
             git push origin "HEAD:refs/heads/sync/upstream-${TAG}"
             echo "AUTO_PUBLISH=false：只推 ${TAG} 的同步分支，不动 main、不出包"
