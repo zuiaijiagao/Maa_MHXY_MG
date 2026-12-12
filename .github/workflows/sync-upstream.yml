@@ -183,19 +183,21 @@ jobs:
             echo "已推 tag ${TAG}"
           fi
 
+          # 所有 gh 调用必须显式 --repo：CI 里同时存在 origin(fork) 与 upstream(上游) 两个 remote，
+          # 不指定时 gh 可能把上游的 Release 当成本仓库的（上游 v4.0.4 确实带一个 apk，会误判）。
           # GITHUB_TOKEN 推的 tag 不会触发任何工作流（GitHub 防递归规则），
           # 所以 Release 与构建都由这里主动做，不指望 push 事件。
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "$TAG" \
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
               --notes "APK 由 android-build 构建后附到这里（构建约 15–25 分钟）"
             echo "已建 Release $TAG"
           else
             echo "Release $TAG 已存在"
           fi
 
-          ASSETS="$(gh release view "$TAG" --json assets --jq '.assets | length' 2>/dev/null || echo 0)"
+          ASSETS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length' 2>/dev/null || echo 0)"
           if [ "${ASSETS:-0}" -eq 0 ]; then
-            gh workflow run android.yml --ref "$TAG" -f assemble=release
+            gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f assemble=release
             echo "已触发构建（ref=$TAG）：约 15–25 分钟后 APK 会挂到 Release"
           else
             echo "Release $TAG 已有 ${ASSETS} 个资产，不再重复构建"
