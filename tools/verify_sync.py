@@ -13,13 +13,15 @@
     5. .gitmodules 仍指向自己的 MaaFwApp fork
     6. android-build.yml 里 versionCode 那段还在（别被上游构建改动冲掉）
     7. 子模块指针已在该提交里，且与合并前一致（前端 UI 冻结）
-    8. tools/ci/check_resource.py 通过（仓库自带的资源门禁）
+    8. resource/base 下所有 JSON 都能解析（不依赖任何外部包）
+    9. tools/ci/check_resource.py 通过（仓库自带的资源门禁；需要 maa 包，CI 没装就跳过）
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -38,6 +40,14 @@ RESULTS: list[tuple[bool, str]] = []
 def check(ok: bool, msg: str) -> None:
     RESULTS.append((ok, msg))
     print(("  OK   " if ok else "  FAIL ") + msg)
+
+
+def _has_maa() -> bool:
+    try:
+        import maa  # noqa: F401
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def git(*args: str) -> str:
@@ -91,10 +101,27 @@ def main() -> int:
     if EXPECT_SUB:
         check(pin_sha == EXPECT_SUB, f"子模块指针未变（{pin_sha[:8]} == 合并前 {EXPECT_SUB[:8]}）")
 
-    # 8) 资源门禁
-    cp = subprocess.run([sys.executable, "tools/ci/check_resource.py", "resource/base/"],
-                        capture_output=True, text=True, cwd=root)
-    check(cp.returncode == 0, f"check_resource.py 通过（rc={cp.returncode}）")
+    # 8) 资源 JSON 能解析（不依赖任何包，这是最常见的破坏方式）
+    base = root / "resource/base"
+    files = sorted(base.rglob("*.json"))
+    bad: list[str] = []
+    for f in files:
+        try:
+            json.loads(f.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            bad.append(f"{f.relative_to(root)}: {exc}")
+    check(not bad, f"resource/base 的 {len(files)} 个 JSON 都能解析（坏：{bad[:2]}）")
+
+    # 9) 上游自带的 MaaFw 资源门禁（要 import maa；CI runner 没装，跳过而不是判负）
+    if os.environ.get("VERIFY_NO_MAA") == "1" or not _has_maa():
+        print("  SKIP  check_resource.py（本机没有 maa 包，跳过这项）")
+    else:
+        cp = subprocess.run([sys.executable, "tools/ci/check_resource.py", "resource/base/"],
+                            capture_output=True, text=True, cwd=root)
+        if cp.returncode != 0:
+            print(cp.stdout[-1500:])
+            print(cp.stderr[-1500:])
+        check(cp.returncode == 0, f"check_resource.py 通过（rc={cp.returncode}）")
 
     bad = [m for ok, m in RESULTS if not ok]
     print()

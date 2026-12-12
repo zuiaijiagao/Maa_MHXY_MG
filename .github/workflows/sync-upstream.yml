@@ -107,15 +107,15 @@ jobs:
           if [ $? -ne 0 ]; then
             echo "::error::重放脚本失败：上游结构变了，须人工处理（别静默放过）"
             echo "result=conflict" >> "$GITHUB_OUTPUT"
-            exit 0
+            exit 1
           fi
           git add interface.json agent/custom/action/__init__.py 2>/dev/null
           ROOT_U="$(git diff --name-only --diff-filter=U)"
           SUB_U="$(git -C "$SUB_PATH" diff --name-only --diff-filter=U)"
           if [ -n "$ROOT_U$SUB_U" ]; then
-            echo "仍有人工冲突：根仓[$ROOT_U] 子模块[$SUB_U]"
+            echo "::error::仍有人工冲突：根仓[$ROOT_U]"
             echo "result=conflict" >> "$GITHUB_OUTPUT"
-            exit 0
+            exit 1
           fi
           if [ -n "$(git status --porcelain)" ]; then
             if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
@@ -132,11 +132,19 @@ jobs:
         if: steps.replay.outputs.result == 'ok'
         run: |
           set +e
-          python3 tools/verify_sync.py --expect-sub "${{ steps.sync.outputs.sub_pre }}"
-          if [ $? -ne 0 ]; then
-            echo "::error::校验未通过，不推 main（原因见上一步输出）"
+          python3 tools/verify_sync.py --expect-sub "${{ steps.sync.outputs.sub_pre }}" > /tmp/verify.log 2>&1
+          rc=$?
+          tail -30 /tmp/verify.log
+          if [ $rc -ne 0 ]; then
+            {
+              echo "### 同步被闸门拦住（${{ steps.pick.outputs.tag }}）"
+              echo '```'
+              tail -12 /tmp/verify.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::校验未通过，不推 main（原因见上方 summary）"
             echo "result=block" >> "$GITHUB_OUTPUT"
-            exit 0
+            exit 1
           fi
           echo "result=ok" >> "$GITHUB_OUTPUT"
 
@@ -185,6 +193,7 @@ jobs:
             --title "sync 未完成: 上游 ${TAG}（${STAGE}）" \
             --body "@${OWNER} 自动同步上游 ${TAG} 时没有走完，需要人工处理。
 
+          冲突/失败阶段：\`${STAGE}\`
           冲突文件：
           \`\`\`
           ${CONFLICTS}
@@ -194,8 +203,8 @@ jobs:
 
           本地处理：
           \`\`\`bash
-          git fetch upstream --tags
+          git fetch upstream --tags --force
           bash tools/sync_upstream.sh ${TAG}
           # 按提示解冲突后重跑同一条命令，然后 push
           \`\`\`" \
-          || true
+          || echo "::warning::开 issue 失败（当前 token 无 issues 写权限）。本次运行已标记为失败，GitHub 会发失败通知"
