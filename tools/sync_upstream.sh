@@ -26,6 +26,21 @@ if [ -z "$TAG" ]; then
   exit 1
 fi
 
+# .github 永远用我们自己的版本：
+#   GitHub 不允许 GITHUB_TOKEN（Actions 机器人）推送任何修改过 .github/workflows 的提交，
+#   而我们的自动链路正是靠这个 token 推 main。上游对我们的发布流程本来也全部禁用/自带版本，
+#   所以合并后直接把 .github 还原成 main 的样子，顺手清掉上游新加的工作流文件。
+restore_github() {
+  local base="$1"
+  [ -n "$base" ] || return 0
+  git -C "$ROOT" checkout "$base" -- .github >/dev/null 2>&1 || true
+  git -C "$ROOT" ls-files .github | while IFS= read -r f; do
+    if ! git -C "$ROOT" cat-file -e "$base:$f" 2>/dev/null; then
+      git -C "$ROOT" rm -q -f --ignore-unmatch "$f" >/dev/null 2>&1 || true
+    fi
+  done
+}
+
 echo "== 根仓: fetch upstream"
 git -C "$ROOT" remote get-url upstream >/dev/null 2>&1 \
   || git -C "$ROOT" remote add upstream "$ROOT_UPSTREAM"
@@ -42,12 +57,24 @@ SUB_PRE="$(git -C "$ROOT" rev-parse "HEAD:$SUB" 2>/dev/null || echo "")"
 echo "   子模块当前指针 = ${SUB_PRE:-（无）}（本次保持不动）"
 
 echo "== 根仓: merge $TAG"
-if ! git -C "$ROOT" merge --no-ff --no-edit "refs/tags/$TAG"; then
+MAIN_BASE="$(git -C "$ROOT" rev-parse HEAD)"
+MERGE_RC=0
+git -C "$ROOT" merge --no-ff --no-edit "refs/tags/$TAG" || MERGE_RC=$?
+
+echo "== 工作流目录还原成 main 的版本（不采纳上游对 .github 的改动）"
+restore_github "$MAIN_BASE"
+
+UNRESOLVED="$(git -C "$ROOT" diff --name-only --diff-filter=U | grep -v '^\.github/' || true)"
+OTHERS="$(printf '%s\n' "$UNRESOLVED" | grep -vE '^(interface\.json|agent/custom/action/__init__\.py)$' || true)"
+if [ -n "$OTHERS" ]; then
   echo "" >&2
-  echo "!! 根仓 merge 有冲突，冲突文件：" >&2
-  git -C "$ROOT" diff --name-only --diff-filter=U >&2
-  echo "!! 解决后 git add <文件> && git commit，然后重跑本脚本（子模块那步还没执行）" >&2
+  echo "!! 出现重放脚本管不了的冲突，停下等人处理：" >&2
+  printf '%s\n' "$OTHERS" >&2
+  echo "!! 解决后 git add <文件> && git commit，然后重跑本脚本" >&2
   exit 2
+fi
+if [ -n "$UNRESOLVED" ]; then
+  echo "   冲突只剩：$UNRESOLVED（由重放脚本处理）"
 fi
 
 if [ "${SUB_SYNC:-0}" != "1" ]; then
