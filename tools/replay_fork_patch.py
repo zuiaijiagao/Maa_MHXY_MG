@@ -27,6 +27,16 @@ from pathlib import Path
 FORK_URL = "https://github.com/zuiaijiagao/Maa_MHXY_MG"
 EXTRA_TASK = "tasks/dream_xiaomi_gold.json"
 EXTRA_ACTION = "from .menghuan_xiaomi import *"
+# 手机缺 opencv 轮子，古迹寻宝（4.0.8 起）的 import cv2 会失败。
+# 先试真 cv2，ImportError 才装本地垫片，桌面端行为不变。
+CV2_GUIDE = (
+    "try:\n"
+    "    import cv2\n"
+    "except ImportError:\n"
+    "    from . import _cv2_android\n"
+    "    _cv2_android.install()\n"
+)
+WANTED_INIT = EXTRA_ACTION + "\n" + CV2_GUIDE
 
 INTERFACE = "interface.json"
 INIT_PY = "agent/custom/action/__init__.py"
@@ -104,13 +114,13 @@ def replay_interface(text: str) -> str:
 
 
 def replay_init_py(text: str) -> str:
-    if EXTRA_ACTION in text:
+    if WANTED_INIT in text:
         return text
     anchor = re.compile(r'^from \.NodeSuccessNum import \*[ \t]*\n', re.M)
     m = anchor.search(text)
     if not m:
         raise ReplayError("__init__.py 里找不到 `from .NodeSuccessNum import *` 锚点")
-    return text[: m.end()] + EXTRA_ACTION + "\n" + text[m.end():]
+    return text[: m.end()] + WANTED_INIT + text[m.end():]
 
 
 def main() -> int:
@@ -147,7 +157,7 @@ def main() -> int:
 
     if changed and not dry:
         print("已重放：" + ", ".join(changed))
-        print("下一步：git add interface.json agent/custom/action/__init__.py")
+        print("下一步：git add interface.json agent/custom/action/__init__.py agent/custom/action/_cv2_android.py")
     return 0
 
 

@@ -6,6 +6,11 @@ from .returnOCR import *
 from .NodeSuccessNum import *
 from .menghuan_xiaomi import *
 try:
+    import cv2
+except ImportError:
+    from . import _cv2_android
+    _cv2_android.install()
+try:
     from .guji_xunbao import *       # 要用 opencv，手机上没有
 except ImportError:
     logger.warning("缺少 opencv，古迹寻宝任务不可用")
