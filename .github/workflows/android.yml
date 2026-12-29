@@ -17,6 +17,8 @@ on:
     branches:
       - main
       - master
+      # 仅验版分支：让 verify/** 的推送也能出 debug 包，main 代码不受影响
+      - "verify/**"
     tags:
       - "v*"
     paths:
