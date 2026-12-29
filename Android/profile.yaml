@@ -29,8 +29,8 @@ exclude:
 
 ### 应用身份：包名为 com.aliothmoon.maafw.<id>，id 只收小写包段
 app:
-  id: mhxy
-  label: Maa_MHXY_MG
+  id: mhxy.test
+  label: Maa_MHXY_MG 验版
   # 相对本文件解析，即仓库根的 logo.png（只收 png / webp）
   icon: ../logo.png
 
